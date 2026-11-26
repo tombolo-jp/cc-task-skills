@@ -47,6 +47,8 @@ ALL_SKILLS = ["task-init"] + TEAM_SKILLS
 SHARED_REFERENCES = {
     "agent-teams.md": TEAM_SKILLS,          # --team 指定時にのみ読む
     "phase-tracking.md": ["task-init"] + TEAM_SKILLS,  # ステップ0 で必ず読む
+    # task-dev はステップ4 と委譲の直前、task-verify は 11-7（修正フェーズ）の着手時に読む
+    "code-comments.md": ["task-dev", "task-verify"],
 }
 LOCAL_REFERENCES = {
     # review-contract.md: レビュー・修正フェーズ着手直前に読む
