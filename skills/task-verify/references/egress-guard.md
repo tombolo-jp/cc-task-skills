@@ -18,7 +18,32 @@
 
 **この文書を読めない場合、棚卸しを終えられない場合は起動しません（E-29）。** 起動してよいのは、棚卸しした全経路について「数えた層が1つ以上ある」か「利用者がその通信先を明示して承認した」ことを `verify-result.md` の `## 外部通信の棚卸し` へ記録し、`state.json` の `protection.egress` に層を `planned` 以上で記録した後に限ります。遮断用のファイル（2-2・2-3・2-4）は、この文書の本文を転記して作ります。本文が手元に無い場合、記憶や推測で組み立てず、その層は適用できなかったものとして扱います（E-13。層として数えません）。
 
-**秘密の値を記録しない**: 棚卸しで `.env` / `wp-config.php` 等を読む場合、記録してよいのはキー名・定数名・ホスト名だけです。API キー・パスワード・トークンの値を成果物・`state.json`・画面へ書いてはいけません。
+**停止中の開発環境を、意図せず起動しない**: `ddev exec` をはじめ、コンテナの中で動く DDEV のコマンドの多くは、環境が停止していると**自動で起動します**。稼働状態を調べるだけのつもりでも、遮断なしの起動になります。したがって、起動直後確認（§4 の手順5）より前と、停止した後（§5）は、次の表だけを使います。稼働中の環境でも同じです（途中で停止していれば起動するため）。
+
+| 目的 | 使ってよいコマンド |
+|---|---|
+| 稼働状態を調べる | `ddev describe -j`（`raw.status`）／ `ddev list` ／ `docker ps` ／ `docker compose … ps` |
+| 合成後の設定を調べる | `ddev debug compose-config` ／ `docker compose … config` |
+| ファイルを調べる | ホスト上でファイルを直接読む（WordPress のバージョンは `wp-includes/version.php`、プラグインは `wp-content/plugins/` を読む） |
+| 停止・起動する | §4 の手順3・手順4、§5 の手順だけ。手順4 の起動の後は、起動直後確認に要る `ddev exec` と wp-cli の呼び出し形の確定（`run-environment.md` 10-4）に限り使ってよい |
+
+表に無いコマンドは使いません。`ddev exec` / `ddev wp` / `ddev composer` / `ddev npm` / `ddev mysql` / `ddev ssh` / `ddev snapshot` / `ddev export-db` / `.ddev/commands/` の独自コマンド、`docker compose run`、プロジェクトのコードを読み込むホスト上の `wp` / `php` / `artisan` などが該当します。誤って起動した場合は直ちに停止し、E-29 ③と同じく、起動から停止までに送信が起きえた経路を記録して中断します。
+
+**秘密の値を記録しない**: 棚卸しで `.env` / `wp-config.php` 等を読む場合、記録してよいのはキー名・定数名・ホスト名だけです。API キー・パスワード・トークンの値を成果物・`state.json`・画面へ書いてはいけません。**コマンドの出力も画面と同じ扱いです**（会話の記録に残るため）。
+
+値が入りうるファイルと出力は、次の方法だけで調べます。
+
+| 対象 | 方法 |
+|---|---|
+| `wp-config*.php`・`.env*`・`config/` 配下・Docker Compose のファイル・`.ddev/.env*`・`.ddev/config*.yaml` など、設定のファイル | 本スキルの `scripts/list_config_names.py`（SKILL.md と同じディレクトリからの相対）を `python3 <絶対パス> <ファイル> …` で実行する。キー名・定数名・ホスト名・行番号だけが出る。`python3` が無ければ、`grep -noE` で名前の部分だけを取り出す |
+| `ddev debug compose-config` / `docker compose … config` | ファイルへ保存せず、必要な部分だけをパイプで取り出す。上書きは `grep -oE '[A-Za-z0-9.-]+[=:](127\.0\.0\.1\|::1)"?$'`、サービス名は `docker compose … config --services` か `grep -E '^  [a-z0-9_-]+:$'` |
+| `printenv` / `php -i` / `ddev describe -j` | 確かめる項目だけを取り出す（`ddev exec printenv \| grep -c '^MP_SMTP_RELAY_HOST='`、`grep -i sendmail_path`、`raw.status`） |
+| コード中の外部 URL・呼び出し | `grep -noE` で一致した部分だけを表示する。URL はホスト名まで（Webhook の URL はパスが秘密の値になりうるため） |
+
+- 設定のファイルを `Read` / `cat` / `grep` の行全体で表示しません。**行を表示してから `sed` などで値を伏せる方法も使いません**（置換が一致しなければ、値がそのまま出るため。macOS の `sed` は `\s` を空白として扱わない）。
+- スクリプトが `判別できない` とした値と、`通信先を含みうる` とした行は、行を表示して確かめず、通信先「不明」の経路として加えます（DB の接続先など、キー名から外部への送信でないと分かるものは除く）。件数だけが表示された「解釈できない行」は、経路に加えません。
+- 利用者の権限設定で読み取りが禁止されているファイル（拒否された場合と、拒否ルールに当たると分かっている場合）は、このスクリプトを含む別の手段でも読みません。その設定から生じうる経路は、通信先「不明」として加えます。
+- 誤って値を表示した場合は、どの設定のどのキーが表示されたか（値は書かない）を `verify-result.md` と完了報告に記録し、値の変更を検討するよう伝えます。
 
 ## §1. 棚卸し（読み取りのみ）
 
@@ -69,7 +94,7 @@
 
 WordPress を検出した場合は、検出箇所の有無にかかわらず `mail`（WordPress のメール・通信先 `不明`）と `http`（WP HTTP API・通信先 `不明`）の2経路を**必ず**加えます（コアと任意のプラグインが送りうるため）。Mailpit の中継（`MP_SMTP_RELAY_*`）が設定されていれば、中継先のホストを `mail` の経路として加えます。
 
-棚卸しは読み取りのみのため、`delegation.md` の規約で委譲してかまいません。**経路の採否・ゲートの判定・記録はメイン会話が行います。**
+棚卸しは読み取りのみのため、`delegation.md` の規約で委譲してかまいません。委譲する場合は、§0 の「秘密の値を記録しない」を読むよう、このファイルと `scripts/list_config_names.py` の絶対パスを渡します。**経路の採否・ゲートの判定・記録はメイン会話が行います。**
 
 ## §2. 遮断層
 
@@ -79,8 +104,8 @@ WordPress を検出した場合は、検出箇所の有無にかかわらず `ma
 |---|---|---|---|---|---|
 | `disable-emails-mu` | WordPress を検出 | 2-1 | 本スキルが設置したファイルが存在し、mu-plugin の写しが配布物と sha256 一致 | 2-3 の確認ファイルの出力が `wp_mail_defined_by=disable-emails` | 本スキルが設置したファイル・ディレクトリのみ削除 |
 | `wp-egress-guard-mu` | WordPress を検出 | 2-2 の逐語ファイルを `wp-content/mu-plugins/000-verify-run-egress-guard.php` へ書き出す | ファイルが存在し逐語と一致 | 2-3 の出力が `pre_http_request=blocked`（HTTP の層）。メールの層としては `wp_mail_defined_by=core` かつ `wp_version` が 5.7 以上かつ `pre_wp_mail=blocked` の場合**だけ**数える（コアの `wp_mail()` 以外は `pre_wp_mail` を呼ばないため） | 同上 |
-| `ddev-compose-guard` | DDEV を検出（`.ddev/config.yaml` ＋ `command -v ddev`。稼働は問わない） | 2-4 の内容を `.ddev/docker-compose.zz-verify-run.yaml` へ書き出す | `ddev debug compose-config` の出力で、対象サービスの `extra_hosts` に上書きが現れる | `ddev exec getent hosts <各通信先>` がすべて `127.0.0.1` | 停止の後にファイルを削除 |
-| `compose-guard` | DDEV ではない Docker Compose を検出 | 2-4 と同じ内容（サービス名を読み替える）を `.claude/tasks/<TASK>/.verify-run/compose.guard.yaml` へ書き出す。起動・停止は 2-5 のファイル列で行う | 2-5 のファイル列による `docker compose … config` に上書きが現れる | `docker compose … exec <サービス> getent hosts <通信先>` が `127.0.0.1` | 停止の後にファイルを削除 |
+| `ddev-compose-guard` | DDEV を検出（`.ddev/config.yaml` ＋ `command -v ddev`。稼働は問わない） | 2-4 の内容を `.ddev/docker-compose.zz-verify-run.yaml` へ書き出す | `ddev debug compose-config` の出力で、対象サービスの `extra_hosts` に、各通信先の `127.0.0.1` と `::1` の**両方**が現れる | 各通信先について、`ddev exec getent hosts <通信先>` と `ddev exec getent ahostsv4 <通信先>` が返すアドレスが、すべて `::1` か `127.0.0.1` | 停止の後にファイルを削除 |
+| `compose-guard` | DDEV ではない Docker Compose を検出 | 2-4 と同じ内容（サービス名を読み替える）を `.claude/tasks/<TASK>/.verify-run/compose.guard.yaml` へ書き出す。起動・停止は 2-5 のファイル列で行う | 2-5 のファイル列による `docker compose … config` に、各通信先の `127.0.0.1` と `::1` の**両方**が現れる | `docker compose … exec <サービス>` で、`ddev-compose-guard` と同じ2つのコマンドが返すアドレスが、すべて `::1` か `127.0.0.1` | 停止の後にファイルを削除 |
 | `ddev-mailpit` | DDEV を検出し、かつ Mailpit の中継（`MP_SMTP_RELAY_*`）が**設定されていない** | なし（DDEV は PHP の `sendmail_path` を Mailpit へ向けている） | —（前提を満たせば数え、起動後確認で確定する） | `ddev exec 'php -i' \| grep -i sendmail_path` が `mailpit` / `mhsendmail` を含み、`ddev exec printenv` に `MP_SMTP_RELAY_HOST` が無い | 不要 |
 | `browser-block` | 採用した自動化手段が外部オリジンへの要求の遮断（`run-loop.md` 付録A の OP-15）を持つ | **`about:blank` を開いた状態で** OP-15 を適用してから、最初の URL へ遷移する（先に遷移すると、最初のページの解析タグ・ビーコンが遮断前に送られる） | —（同上） | 最初のページで `fetch('https://example.com/', {mode: 'no-cors'})` を評価し、**失敗する**こと（`no-cors` の応答は CORS で拒否されないため、成功すれば要求が外へ出たことを意味する。遮断が効いていなくても届くのは IANA の予約ドメインで、データは送られない） | ブラウザを閉じる |
 
@@ -206,7 +231,9 @@ services:
   web:
     extra_hosts:
       - "<通信先1>:127.0.0.1"
+      - "<通信先1>:::1"
       - "<通信先2>:127.0.0.1"
+      - "<通信先2>:::1"
     environment:
       HTTPS_PROXY: "http://127.0.0.1:9"
       https_proxy: "http://127.0.0.1:9"
@@ -218,7 +245,7 @@ services:
 
 | 項目 | 内容 |
 |---|---|
-| `extra_hosts` | 棚卸しで通信先が判明した `mail` / `http` / `socket` の全ホスト（Mailpit の中継先を含む）＋ 下記の既定のメール送信ホスト。`127.0.0.1` へ向けるため、要求はコンテナの外へ出ない。**§3 で数えるのはこの項目だけ** |
+| `extra_hosts` | 棚卸しで通信先が判明した `mail` / `http` / `socket` の全ホスト（Mailpit の中継先を含む）＋ 下記の既定のメール送信ホスト。**1つの通信先につき `127.0.0.1` と `::1` の2行を書く**（`::1` の行は `<通信先>:::1`。`<通信先>` の後にコロンが3つ続く）。`127.0.0.1` だけでは、IPv6 アドレスを持つ通信先が公開アドレスに解決される。どちらもループバックなので、要求はコンテナの外へ出ない。起動後確認で2つのコマンドを使うのは、`getent hosts` は IPv6 のアドレスだけを返すことがあり、`getent ahosts` はコンテナに IPv6 アドレスが無いと IPv6 側を省くため。**§3 で数えるのはこの項目だけ** |
 | 既定のメール送信ホスト | `smtp.gmail.com` / `smtp.office365.com` / `smtp.sendgrid.net` / `api.sendgrid.com` / `smtp.mailgun.org` / `api.mailgun.net` / `api.eu.mailgun.net` / `smtp.postmarkapp.com` / `api.postmarkapp.com` / `smtp.sparkpostmail.com` / `api.sparkpost.com` / `smtp-relay.brevo.com` / `api.brevo.com`。Amazon SES は棚卸しで判明したリージョンのホスト（`email-smtp.<region>.amazonaws.com` / `email.<region>.amazonaws.com`）を加える |
 | プロキシ変数 | 応答しないローカルのポートを指し、環境変数のプロキシを尊重するクライアント（cURL・Guzzle 等）の外部送信を、通信先を問わず失敗させる。**効くかどうかはクライアントに依存し確かめられないため、§3 の層数には数えない**（追加の防御） |
 | `NO_PROXY` | `localhost,127.0.0.1,::1,.ddev.site,.internal,host.docker.internal` ＋ `ddev debug compose-config` に現れる全サービス名（`db` 等） |

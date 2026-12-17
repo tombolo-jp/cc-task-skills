@@ -29,7 +29,7 @@
 | 判定対象 | 条件（AND） |
 |---|---|
 | WordPress | `wp-config.php` が `<PROJECT_ROOT>` 直下または深さ2以内に存在 ＋ `wp-content/` が存在 |
-| DDEV | `.ddev/config.yaml` 存在 ＋ `command -v ddev`。稼働していなくても DDEV として扱う（稼働状態は `ddev describe -j` の `raw.status` で別に記録する） |
+| DDEV | `.ddev/config.yaml` 存在 ＋ `command -v ddev`。稼働していなくても DDEV として扱う（稼働状態は `ddev describe -j` の `raw.status` で別に記録する。`ddev exec` は停止中の環境を自動で起動するため、検出に使わない＝`egress-guard.md` §0） |
 | Colima | `command -v colima` ＋ `colima status` が exit 0。VM 全体の設定は変更しません（遮断は DDEV の層で行い、VM のネットワーク設定の変更は本スキルの安全境界を超えるため） |
 | Docker Compose（DDEV 以外） | `docker-compose.yml` / `compose.yaml` 存在 ＋ `command -v docker`。サービスの一覧は `docker compose config --services` で得る。起動・停止に使うファイル列は `egress-guard.md` 2-5（override を含める） |
 | Laravel | `artisan` 存在 ＋ `.env` 存在 |
