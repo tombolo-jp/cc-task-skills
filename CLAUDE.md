@@ -11,17 +11,20 @@ This repository contains a collection of custom skills for Claude Code that impl
 | ファイル | 役割 |
 |---|---|
 | `CLAUDE.md`（本ファイル） | **規範の正本**。設計原則・禁止事項・スキル横断の決定事項。全セッションで常時ロードされるため、論証と履歴は持たない |
-| `skills/<skill>/SKILL.md` | 各スキルの**仕様の正本**。常時ロードされるのは起動されたスキルの分のみ |
-| `skills/<skill>/references/*.md` | SKILL.md から切り出した規約。**該当フェーズに着手した時点でのみ読み込む**（「[設計原則: 規約は必要なフェーズで読み込む](#設計原則-規約は必要なフェーズで読み込む)」） |
+| `skills/<skill>/SKILL.md` | 各スキルの**入口**（目的・完了条件・良い出力の条件・不変条件・フェーズ一覧・reference の対応表）。常時ロードされるのは起動されたスキルの分のみ。目安は500行以内 |
+| `skills/<skill>/references/*.md` | 細則・逐語ブロック・エラー表の**正本**。**該当する場面に来た時点でのみ読み込む**（「[設計原則: 規約は必要なフェーズで読み込む](#設計原則-規約は必要なフェーズで読み込む)」） |
 | `skills/<skill>/templates/*.md` | 生成物のテンプレート。生成の直前に読み込む |
+| `skills/task-verify/scripts/list_config_names.py` | 設定ファイルのキー名・ホスト名だけを表示する補助スクリプト（Python 3 標準ライブラリのみ。スキルの実行時に使う） |
 | `docs/design-principles.md` | 設計原則の**論証・実測結果・改訂履歴**。規範そのものではない |
+| `docs/slim-handover.md` | スリム化改修の引継書（旧版との挙動比較と安全面の確認の手順。確認が済んだら結果を追記するか削除する） |
+| `docs/slim-moved-notes.md` | スリム化改修で SKILL.md から外した保守者向けの注記の原文（保管用。規範ではない） |
 | `docs/skill-behaviors.md` | スキル別の挙動仕様（引数・分岐・終了条件・記録要件）の詳細 |
 | `docs/agent-teams.md` | Agent Teams の使い方・コスト・実行コンテキスト |
 | `README.md` | 利用者向けドキュメント |
 | `scripts/check_consistency.py` | ファイル間のズレの機械的検査（9検査） |
 | `scripts/measure_weight.py` | 常時ロード／条件付きロードの分量計測 |
 
-**規範を変更する場合は `CLAUDE.md` と該当 `SKILL.md` を更新すること。** `docs/` は根拠の保管場所であり、ここだけを直しても挙動は変わらない。
+**規範を変更する場合は `CLAUDE.md` と該当スキルの `SKILL.md` / `references/` を更新すること。** `docs/` は根拠の保管場所であり、ここだけを直しても挙動は変わらない。
 
 ## Skill Architecture
 
@@ -36,22 +39,28 @@ The repository contains 6 interconnected skills that work together (only task-in
 
 Each skill is a directory under `skills/` containing a `SKILL.md` file and optional `templates/` subdirectory for report templates.
 
-## 設計原則: フローは Task ツールで明示的に追跡する
+## 設計原則: SKILL.md は入口に絞り、手順ではなく合格基準で書く
 
-本プロジェクトの各スキルは「手順」セクションを地の文の Markdown で記述しているが、順守させたいワークフローは、手順の説明文に紛れさせず、**着手前に登録する Task** として明示的に追跡することを設計原則とする。Task ツールが利用できない環境では、構造化チェックリストの宣言へフォールバックする。
+各スキルの記述は「原則」「合格基準」「手順」に仕分ける。過去のモデルの弱点を補うための細かい手順・強調・重複を本体へ積み増さない（論証と経緯は [`docs/design-principles.md`](docs/design-principles.md)「スリム化改修」）。
 
-地の文の手順記述のみでは、フェーズのスキップ・実装の早期着手・フェーズの取りこぼしが起こりうる。これに対し、スキルの全フェーズを着手前に登録し、各フェーズの着手時に `in_progress`、完了時に `completed` へ遷移させることで、進捗と未達を常に可視化する。
+- **SKILL.md 本体は入口である。** 目的、完了条件、良い出力の条件、不変条件、フェーズ一覧、「どの場面でどの reference を読むか」の対応表だけを書く。目安は **500行以内**。特定のモードや場面でしか使わない細則は `references/` に置く。
+- **不変条件は「規則（1行）＋理由（1行）＋守れているかの判定基準」で書く。** 正本は一か所にし、他の場所からは参照する。同じ表・規則・文言を再掲しない。
+- **手順ではなく合格基準で書く。** 番号付きの作業手順は「どうなっていれば完了・合格か」に置き換え、進め方はモデルに任せる。ただし、終了保証や安全側の判定を支える機械的な規則（署名の正規化、操作予算、判定語彙、戻り値の検証など）は、基準へ言い換えずにそのまま reference に置く。
+- **強調は不変条件に限る。** 不変条件以外の「必ず」「絶対に」「省略不可」「読まずに実行しないこと」は平叙文1回にする。最近のモデルは指示に敏感で、強調しすぎると過剰に反応する。
+- **経緯は docs に書く。** 「（改訂）」「従来は」のような履歴の印と、保守者向けの論証は SKILL.md・reference に置かない。規則に必要な理由だけを1行で残す。
 
-- 各スキルは「手順」冒頭（ステップ0）で進捗管理用の Task ツールをロードし、自スキルの全フェーズを Task として登録して状態遷移させる。これがこの原則の具体化である。登録は省略不可（成果物の必須要素）とし、スキップ・前倒し・状態遷移の省略を禁止事項として明記する。**ツールのロード手順・2方式の判定表・禁止事項は全6スキル共通のため `skills/<skill>/references/phase-tracking.md` へ切り出し**、SKILL.md のステップ0 はポインタと**そのスキル固有のフェーズ一覧**だけを持つ。
-- **ツールによる追跡はハーネス UI と連動する**。ライブタスク表示・スピナーに進行中フェーズが現れるため、応答本文へチェックリストを毎回再掲する必要がなくなり、記述も出力も簡潔になる。
-- **フォールバックにより可用性変動へ耐える**。ツールのロード可否はステップ0 で1回だけ判定し、取得できなければチェックリスト宣言方式で同じフェーズ集合を追跡する。判定はフェーズごとに繰り返さない。フォールバックしたことを告知するメッセージは出さない（チェックリスト自体が進捗表示を兼ねるため、利用者に不利益がない）。
-- これは「完璧な強制」ではなく「安定性の有意な向上」を狙う現実的スタンスである。ツールを主経路に置いても、登録そのものを行うか否かは最終的に LLM に依存する。それでも地の文だけの手順記述に比べ、スキップ・前倒し・取りこぼしを構造的に起こりにくくする。
-- `--team`（Agent Teams）成立時も、チームリードが自身の Task 一覧で全フェーズを追跡する。チームメイトへ委任した作業は `Agent` の戻り値で完了を確認してから `completed` へ遷移させる。
-- 今後スキルを追加・変更する際も、多段フローを持つスキルにはこの原則を適用すること。
+## 設計原則: フェーズ一覧は完了条件として扱い、進捗を表示する
 
-> **Task ツールの提供はモデル依存でゲートされる。** Claude Code 2.1.233 以降、しきい値以上のモデルでは進捗管理用の4ツールが既定で無効である。主経路を実際に通すには `~/.claude/settings.json` へ `"CLAUDE_CODE_ENABLE_TODO_TOOLS": "1"` が必要（README.md「インストール」の「共通の設定」と同一内容）。リモートフラグはロールアウト状況で変わりうるため、**ステップ0 の2方式分岐は今後も維持すること**。判定ロジックの実測結果・本原則の改訂履歴は [`docs/design-principles.md`](docs/design-principles.md) にある。なおこの env 変数は Agent Teams の `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` とは**無関係**である。
+各スキルは「手順」冒頭の **ステップ0** にそのスキルのフェーズ一覧を持つ。フェーズ一覧は**完了条件**である。全フェーズの完了条件を満たして初めて完了とし、未実施のフェーズがあれば完了報告しない。
 
-この原則の各スキルへの反映状況と整合性は、`scripts/check_consistency.py`（後述「整合性チェック」）で機械的に検証する。
+- **進捗表示は利用者から見た使い勝手の一部なので残す。** 方式は全6スキル共通で `skills/<skill>/references/phase-tracking.md` が持つ。Task ツールが使えれば全フェーズを Task として登録して状態を進め、使えなければ同じフェーズをチェックリストとして示す。判定は開始時に1回だけ行い、フォールバックしたことは告知しない。
+- **登録を強制する表現は置かない。** 以前は「登録は省略不可」「スキップ・前倒し・状態遷移の省略を禁止」と書いていたが、今のモデルには強制的な進捗管理が必ずしも要らないと判断してやめた。フェーズの件数と内容は変えていない。
+- **順序が安全に直結する箇所は、強制表現ではなく観測できる条件で守る。** `task-verify` の「棚卸し → 遮断層の適用 → 起動」は、起動の前提を verify-result.md と state.json の記録に結び付けている。
+- `--team`（Agent Teams）成立時も、チームリードが全フェーズを追跡する。チームメイトへ委任した作業は `Agent` の戻り値で完了を確かめてから完了にする。
+
+> **Task ツールの提供はモデル依存でゲートされる。** Claude Code 2.1.233 以降、しきい値以上のモデルでは進捗管理用の4ツールが既定で無効である。Task 方式を通すには `~/.claude/settings.json` へ `"CLAUDE_CODE_ENABLE_TODO_TOOLS": "1"` が必要（README.md「インストール」の「共通の設定」と同一内容）。リモートフラグはロールアウト状況で変わりうるため、**2方式の分岐は今後も維持すること**。実測結果と改訂履歴は [`docs/design-principles.md`](docs/design-principles.md) にある。なおこの env 変数は Agent Teams の `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` とは**無関係**である。
+
+ステップ0 の構造は、`scripts/check_consistency.py` の `flow-checklist` 検査（後述「整合性チェック」）で機械的に検証する。
 
 ## 設計原則: Dynamic Workflows を使用しない
 
@@ -64,13 +73,20 @@ Each skill is a directory under `skills/` containing a `SKILL.md` file and optio
 
 ## 設計原則: 規約は必要なフェーズで読み込む
 
-**分量の大きい定型文・規約は SKILL.md 本体に置かず、`skills/<skill>/references/*.md` へ切り出し、そのフェーズに着手する時点で Read する。** SKILL.md 本体には「いつ読むか」を指す数行のポインタだけを残す。
+**細則・逐語ブロック・エラー表は SKILL.md 本体に置かず、`skills/<skill>/references/*.md` に置き、その場面に来た時点で読む。** SKILL.md 本体には「reference 対応表」（どの場面でどのファイルを読むか）を1か所だけ持つ。
 
-- **常時ロードされる行数がスキルの実効的なコストである。** 指定していないオプション（`--team`）の規約や、まだ到達していないフェーズ（レビュー委譲の戻り値契約）を実装中のコンテキストへ載せることは、変更が触れる実コードを読むために使えたはずの予算を先に消費する。読解を削らずに仕様の常駐量を削るのが本原則である。
-- **切り出す単位はフェーズ境界と一致させる。** 現行の7種は、`agent-teams.md`（`--team` 指定時のみ）・`phase-tracking.md`（ステップ0 で必ず）・`code-comments.md`（`task-dev` と `task-verify` に同一内容で置く。`task-dev` はステップ4＝実装の着手時と実装・修正の委譲の直前、`task-verify` は 11-7＝修正フェーズの着手時）・`task-dev` の `review-contract.md`（レビュー・修正フェーズ着手直前。複数タスクモードでは実装委譲の直前にも）・`task-dev` の `git-ops.md`（ステップG＝git 前提の確定の着手時。両モードで必ず）・`task-dev` の `asset-build.md`（ステップB＝アセットのビルドの着手時。両モード）・`task-verify` の `egress-guard.md`（自動実行フェーズの外部通信の棚卸しの着手直前。`--manual` では読まない）である。フェーズ境界と無関係な分割は、読み込み忘れを招くため行わない。
-- **「読まれない参照」は規約の消失と同じである。** 本体から切り出した以上、参照が消えればその規約は永久に読まれない。`scripts/check_consistency.py` の `reference-file` 検査が、実在・スキル間の sha256 一致・**SKILL.md 本文からの参照の存在**の3点を機械的に担保する。
-- **重複配置は維持する。** 複数スキルで使う参照ファイル（現在は `agent-teams.md` / `phase-tracking.md` / `code-comments.md` の3種）は、スキルごとに同一内容で置く（`skills/*` をそのままコピーする既存のインストール手順を変えないため、および skills ルートへ SKILL.md を持たないディレクトリを作らないため）。重複そのものは従来どおり許容し、ズレは検査が担保する。
-- **逐語ブロックは要約して本体へ戻さない。** 委譲プロンプトの逐語ブロック（`review-contract.md` の 5-6-2）を記憶や要約から再構成すると、隔離規約と却下監査が「構造」から「指示」へ退化する。参照ファイルを読まずに委譲することを禁止事項とする。
+- **常時ロードされる行数がスキルの実効的なコストである。** 指定していないオプション（`--team`）の規約や、まだ到達していないフェーズの規約を実装中のコンテキストへ載せることは、変更が触れる実コードを読むために使えたはずの予算を先に消費する。
+- **切り出す単位は、読む場面と一致させる。** 読むタイミングの正本は各 SKILL.md の「reference 対応表」である。現行の構成は次のとおり。
+  - 全6スキル: `phase-tracking.md`（開始時）
+  - Agent Teams 対応の5スキル: `agent-teams.md`（`--team` 指定時だけ）
+  - `task-req` / `task-req-update`: `open-questions.md`（要確認事項へ項目を出す・足すとき）
+  - `task-design`: `team-roles.md`（`--team` 指定時だけ）
+  - `task-dev`: `git-ops.md`（ステップG）・`code-comments.md`（実装の着手時。委譲先へはパスで渡す）・`asset-build.md`（ステップB）・`review-contract.md` / `review-loop.md` / `dev-result-rules.md` / `errors.md`（レビュー・修正フェーズの着手時）・`multi-task.md`（複数タスクモードと判定したとき）・`resume.md`（既存の dev-result.md を検出したとき）・`legacy-input.md`（旧形式の入力を検出したとき）
+  - `task-verify`: `run-preflight.md` / `run-errors.md`（既定・`--run-only` の開始時）・`generate-detailed.md` / `generate-manual.md`（生成の着手時。モードで読み分ける）・`team-roles.md` / `delegation.md`（`--team` 指定時・委譲の前）・`run-plan.md` / `run-dialog.md`（自動実行フェーズの着手時）・`egress-guard.md` / `run-environment.md`（外部通信の棚卸しの直前と、前回実行の復旧の前）・`run-loop.md`（確認と修正のループの着手時）・`code-comments.md`（修正の着手時）
+- **「読まれない参照」は規約の消失と同じである。** 本体から切り出した以上、参照が消えればその規約は読まれない。`scripts/check_consistency.py` の `reference-file` 検査が、実在・スキル間の sha256 一致・**SKILL.md 本文からの参照の存在**・一覧への登録漏れを機械的に担保する。
+- **重複配置は維持する。** 複数スキルで使う参照ファイル（`agent-teams.md` / `phase-tracking.md` / `code-comments.md` / `open-questions.md` の4種）は、スキルごとに同一内容で置く（`skills/*` をそのままコピーする既存のインストール手順を変えないため、および skills ルートへ SKILL.md を持たないディレクトリを作らないため）。ズレは検査が担保する。
+- **逐語ブロックは要約して本体へ戻さない。** 委譲プロンプトの逐語ブロック（`task-dev` の `review-contract.md` 5-6-2、`asset-build.md` の `AB-14`）と、`task-verify` の `egress-guard.md` の逐語ファイルを、記憶や要約から再構成すると、隔離規約と遮断が「構造」から「指示」へ退化する。本体に同じ内容を言い換えて書かない（言い換えは正本との食い違いを生む）。
+- **委譲先に固定の規範を読ませるときは、パスで渡す。** コメント規範（`code-comments.md`）は、委譲プロンプトへ貼り付けずにファイルの絶対パスと読む節を渡し、読めなければ作業せず失敗として返させる。レビューの独立性を担う部分（何を渡さないか）は、逐語ブロックの構造で担保する。
 
 ## 設計原則: 識別子とエラー列挙は削らず、増やさない
 
@@ -79,11 +95,11 @@ Each skill is a directory under `skills/` containing a `SKILL.md` file and optio
 2026-09-16 に「成果物へ書かれるか他ファイルから参照される ID だけを残す」という整理を検討し、測定のうえ**却下した**。根拠:
 
 - **ID の文字列コストは無視できる。** 全 SKILL.md・参照ファイル・テンプレートを通じてユニーク ID は約 300 件、うち1回しか出現しないものが約 84 件。すべて削っても節約は 1 KB に満たない（`python3 scripts/measure_weight.py -v` で再計測できる）。
-- **エラー表は同一原則の実例ではない。** `task-dev` 5-17 の各行は「継続 / 中断 / 正常終了 / 条件付きコミット」という**異なる帰結**を持つ。fail-safe 原則1文へ畳むと、この帰結の differentiation が失われる。失われるのは「レビュー未実施のコードをコミットしてよいか」の判定そのものであり、危険側への丸めになる。
+- **エラー表は同一原則の実例ではない。** `task-dev` のエラー表（5-17。`references/errors.md`）の各行は「継続 / 中断 / 正常終了 / 条件付きコミット」という**異なる帰結**を持つ。fail-safe 原則1文へ畳むと、この帰結の differentiation が失われる。失われるのは「レビュー未実施のコードをコミットしてよいか」の判定そのものであり、危険側への丸めになる。
 - **冗長な散文は実際にはほとんど無い。** 同一ファイル内で 35 字以上が重複している箇所は全スキル合計で 1 千字未満（仕様全体の 0.2% 程度）であり、その大半は**委譲プロンプトの逐語ブロック**（各プロンプトが単独で完結する必要があるため、意図的な重複）である。
-- **欠番は監査可能性そのものである。** `E-14` / `E-29` / `E-30` / `E-34`、degrade 梯子の `D-1` などの欠番は、過去の成果物に残る記録の意味を保存している。再定義も詰め直しも行わない。
+- **欠番は監査可能性そのものである。** `task-dev` の `E-14` / `E-29` / `E-30` / `E-34`、degrade 梯子の `D-1` などの欠番は、過去の成果物に残る記録の意味を保存している。再定義も詰め直しも行わない。**`E-n` はスキルごとに別の名前空間である**（`task-verify` では `E-14`＝DB の復元失敗、`E-29`＝外部通信を遮断できない、が現役の行で、欠番は `E-30` / `E-31`）。
 
-**したがって、分量の削減は「識別子や行を削る」ではなく「常時ロードを減らす」で行う**（「[設計原則: 規約は必要なフェーズで読み込む](#設計原則-規約は必要なフェーズで読み込む)」）。
+**したがって、分量の削減は「識別子や行を削る」ではなく「常時ロードを減らす」「置き場所を正本1か所に集約する」で行う**（「[設計原則: 規約は必要なフェーズで読み込む](#設計原則-規約は必要なフェーズで読み込む)」）。
 
 **新規追加の条件（今後の増殖を防ぐ規律）**:
 
@@ -95,9 +111,9 @@ Each skill is a directory under `skills/` containing a `SKILL.md` file and optio
 
 同一実行内で実装とレビューを行うスキル（現時点では `task-dev`）は、**レビューを必ず別コンテキストのサブエージェントへ委譲する**ことを設計原則とする。実装時に「この設計で要件を満たす」と結論した主体が、レビュー時に「満たしていない」と言うのは直前の自分の結論の否認であり、**過少指摘（危険側）が構造的に優勢**になる。被害は「要件未充足・脆弱性を含んだ実装が、レビュー済みという記録つきでコミットされること」である。
 
-この隔離は「実装時の判断を思い出さないでください」という**指示では成立しない**。委譲プロンプトへ埋め込んでよい項目を限定列挙し、**実装担当の自己申告である `dev-result.md` を渡さない**ことで、隔離を指示ではなく**構造**にする。隔離の実現手段は **`name` を付けない同期 `Agent` 委譲**（`run_in_background: false`。成果を戻り値で受領する）であり、成果が戻り値で返らない経路（`name` 付きのバックグラウンド spawn）を委譲に用いない。レビュー対象は「変更ファイルのパスの配列」と、`git diff --unified=0` から機械的に得られる**変更行範囲**（観点④⑤の重点範囲）としてのみ渡し、**差分本文**・実装意図・変更理由・前周の却下理由は渡さない。同型の対処は `task-verify` のスキップ判定（SK-1〜SK-3）で先行して採っている。
+この隔離は「実装時の判断を思い出さないでください」という**指示では成立しない**。委譲プロンプトへ埋め込んでよい項目を限定列挙し、**実装担当の自己申告である `dev-result.md` を渡さない**ことで、隔離を指示ではなく**構造**にする。隔離の実現手段は **`name` を付けない同期 `Agent` 委譲**（`run_in_background: false`。成果を戻り値で受領する）であり、成果が戻り値で返らない経路（`name` 付きのバックグラウンド spawn）を委譲に用いない。レビュー対象は「変更ファイルのパスの配列」と、`git diff --unified=0` から機械的に得られる**変更行範囲**（観点④⑤の重点範囲）としてのみ渡し、**差分本文**・実装意図・変更理由・前周の却下理由は渡さない。レビュー担当には、タスクディレクトリの他のファイル（`dev-result.md` など）を読まないことも逐語ブロックで課す。同型の対処は `task-verify` のスキップ判定（SK-1〜SK-3）で先行して採っている。
 
-- **委譲は `--team` の有無と独立である。** `--team` は「並列体数と分割粒度のプロファイル選択」にすぎず、委譲そのものは常に必須である。自己レビューが許されるのは degrade 梯子の最終段のみで、その場合は必ず告知し成果物へ記録する。
+- **委譲は `--team` の有無と独立である。** `--team` は「並列体数と分割粒度のプロファイル選択」にすぎず、委譲そのものは常に必須である。自己レビューが許されるのは degrade 梯子の最終段のみで、その場合は必ず告知し成果物へ記録する。終了区分は、指摘が残っていなくても `レビュー範囲不完全` とし、コミット本文にもその定型を付ける。
 - **「委譲の不成立」も終了保証の対象に含める。** 隔離した先から成果が返らなければ、レビューは実施されていない。`findings` が空であることを「指摘0件」と解釈してよいのは**全担当が成果を返したときだけ**であり、1体でも `null` なら未確認範囲として記録し、全滅なら終了区分を `レビュー未実施（委譲不成立）` とする。**「何も検査されなかった」を「問題なし」と書かないこと**が、この原則の実効性を決める。
 - **外部の証拠源を持たないループには終了保証を機械的に置く。** 同一入力に対する同一モデルの再判断には新情報が入らないため、指摘へ安定識別子を採番し、散文を除いた署名で停滞を判定し、ループ上限を設ける（`task-dev` は**最大3周**で、2周目・3周目は修正必須が残った場合にのみ回す）。
 - **1周目で出し切り、2周目以降は修正差分だけを見る。** 上限を置いても、各周が同じ範囲を見直す限り、前の周でも見えていた既存コードへの指摘（後出し）が毎周加わってループは終わらない。2周目以降のレビュー範囲は修正前の写しとの機械的な差分（行範囲）に限り、新規指摘のうち原因の行（`diffAnchor`）が修正差分の外にあるものは**後出しとして修正せず `task-verify` へ引き継ぐ**（破棄はしない）。読むだけでは確定できない指摘も同様に引き継ぎ、ループへ入れない。
@@ -113,23 +129,24 @@ Each skill is a directory under `skills/` containing a `SKILL.md` file and optio
 - **唯一の例外はアセット（Sass / JS）のビルドである。** `task-dev` は実装の直後と各修正パスの直後に、**開発環境の外（ホスト上の Node.js）で**ビルドスクリプト1本を実行し、`node_modules/` が無ければロックファイルどおりに依存を1回だけインストールする（ステップB。規約の逐語本文は `skills/task-dev/references/asset-build.md` の `AB-1`〜`AB-20`）。実行してよいのは、スクリプトと設定ファイルを**実行前に読んで**、許可したビルドツールだけで構成され外部へ送る処理が無いと確かめたものに限る（確かめられなければ実行せず `task-verify` へ引き継ぐ）。ビルドはソースを読んで出力を書くだけの処理であり、開発環境・DB・アプリ本体のコード・認証情報を必要としないため、クラウドセッションでも実行でき、分界の安全上の意味（遮断なしに開発環境を起動しない）を崩さない。ビルドを実行するのは**メイン会話だけ**で、実装・レビュー・修正の委譲先の禁止は緩めない。**ビルドが `失敗` のまま終わればコミットしない**（`E-40`）。git 管理下のビルドの出力はコミットへ含め、レビュー対象には含めない。
 - **静的に確定できないものは引き継ぐ。** 読むだけでは欠陥の有無を確定できない指摘（`保留（要動的確認）`）と、2周目以降に修正差分の外で見つかった指摘（`保留（後出し）`）は、`dev-result.md` の `## task-verify へ引き継ぐ事項` から `task-verify` へ渡し、`task-verify` は**全件**を `- 由来:` つきの検証項目にする（自己検査で対応を確かめる）。
 - **`task-verify` は読めば判定できる項目を書かない。** ファイル・設定・コードの有無や書き方、設計書との一致を確かめる項目は `task-dev` の責務である。既存の自動テスト・静的解析の**実行**は `task-verify` が行う（`task-dev` はこれらを実行しない）。アセットのビルドは、`task-dev` が `成功` / `対象なし` と記録したものを確かめ直さず、それ以外（`実行不能` / `見送り` / `失敗`、および記録の無い旧タスク）に限って `task-verify` が遮断層の内側で実行する。
-- 委譲プロンプトの禁止事項にも同じ境界を逐語で埋め込む（指示だけでなく、委譲先が守るべき規約として渡す）。
+- 委譲プロンプトの禁止事項にも同じ境界を逐語で埋め込む（指示だけでなく、委譲先が守るべき規約として渡す）。逐語ブロックの正本は `references/review-contract.md` と `references/asset-build.md` である。
 
 ## 設計原則: 外部通信を遮断してから開発環境を起動する
 
-**`task-verify` は、開発環境を起動する前にプロジェクトの外部通信の経路を棚卸しし、経路ごとに遮断層を適用して確かめてから起動する。覆えない経路が残れば起動しない。** 規約の逐語本文は `skills/task-verify/references/egress-guard.md` が持ち、自動実行フェーズの棚卸しの着手直前にのみ読み込む。
+**`task-verify` は、開発環境を起動する前にプロジェクトの外部通信の経路を棚卸しし、経路ごとに遮断層を適用して確かめてから起動する。覆えない経路が残れば起動しない。** 規約の正本は `skills/task-verify/references/egress-guard.md` で、自動実行フェーズの棚卸しの着手直前と、前回実行の復旧のために起動する前に読み込む。SKILL.md 本体には、起動の前提条件と止まる条件（遮断できない経路が残る・確かめられない・規約を読めない・承認を得られない、のいずれでも起動しない）だけを置く。
 
+- **停止中の環境を意図せず起動しない。** `ddev exec` などは停止中の環境を自動で起動する。起動直後確認より前と停止した後に使ってよいコマンドは、`egress-guard.md` §0 の一覧に限る。
 - **起動の瞬間を含めて止める。** 遮断層はすべて**ファイルの設置だけで適用でき、起動を必要としないもの**に限る（WordPress の mu-plugin、DDEV の上書きファイル）。稼働中の環境は遮断なしで起動されているため、先に停止してから適用し、起動し直す。
-- **メールは適用できる層をすべて重ね、確かめられた層だけを数える。** WordPress では Disable Emails の mu-plugin（プラグインの有効・無効に依存せず、どのプラグインより先に `wp_mail()` を送信しない実装で確定させる）を主とし、それが負けた場合に備えて本スキルの遮断用 mu-plugin（コアの `wp_mail()` の短絡・PHPMailer の Mailpit への付け替え・WP HTTP API の外部遮断）を重ね、DDEV では判明した通信先をループバックへ向ける上書きと Mailpit を重ねる。層として数えるのは、起動直後に**どの実装が `wp_mail()` を握っているか**まで確かめられたものに限る（プロキシの環境変数や送信設定の差し替えは重ねるが数えない）。Mailpit 単独は層として不十分である（SMTP・配信 API の連携は捕捉せず、中継が設定されていれば自ら外へ送る）。
+- **メールは適用できる層をすべて重ね、確かめられた層だけを数える。** WordPress では Disable Emails の mu-plugin（プラグインの有効・無効に依存せず、どのプラグインより先に `wp_mail()` を送信しない実装で確定させる）を主とし、それが負けた場合に備えて本スキルの遮断用 mu-plugin（コアの `wp_mail()` の短絡・PHPMailer の Mailpit への付け替え・WP HTTP API の外部遮断）を重ね、DDEV では判明した通信先を IPv4・IPv6 の両方でループバックへ向ける上書きと Mailpit を重ねる。層として数えるのは、起動直後に**どの実装が `wp_mail()` を握っているか**まで確かめられたものに限る（プロキシの環境変数や送信設定の差し替えは重ねるが数えない）。Mailpit 単独は層として不十分である（SMTP・配信 API の連携は捕捉せず、中継が設定されていれば自ら外へ送る）。
 - **経路ごとに数え、0層の経路が残れば起動しない。** 通信先が判別できない経路は除外せず「不明」として数える。0層の経路は利用者が通信先ごとに明示承認した場合だけ通し、承認を記録する（対話できなければ起動しない）。
 - **確認は送信を伴わない方法で行う。** 起動の前（ファイル・合成後の設定）と起動の直後（検証項目と DB のバックアップより前）の2回確かめ、起動後に効いていなければ直ちに停止する。稼働中の環境を止めるのは起動前ゲートを通った後だけで、ゲートが不成立なら環境には触れない。
 - **検証項目に開発環境を起動させない。** 起動の手段は遮断層を適用した経路だけに限り、起動・再起動を伴う検証項目は実行しない。遮断が原因の失敗をプロジェクトのコードの修正で回避しない。
 - **遮断層を外すのは停止の後だけ。** 遮断層を外した状態で開発環境を起動しない（検証前に稼働していた環境も、再起動はしない）。DB の復元に失敗した場合は遮断層を残す（送信待ちのデータが残っているため）。
-- **秘密の値を記録しない。** 棚卸しで記録してよいのはキー名・定数名・ホスト名だけである。
+- **秘密の値を記録しない。** 棚卸しで記録してよいのはキー名・定数名・ホスト名だけである。コマンドの出力にも出さない。設定ファイルは行を表示してから伏せるのではなく、名前だけを取り出す `skills/task-verify/scripts/list_config_names.py` で調べる。
 
 ## 設計原則: git 操作は設定で明示された範囲だけ行う
 
-`task-dev` は**タスク名からブランチを作成し、コミットし、設定と実行環境に応じて push する**。これは「本スキル群は遠隔操作とブランチ操作を行わない」という従来の禁止を、**無効化ではなく条件付き許可へ置き換える**変更である（論証・実測・改訂履歴は [`docs/design-principles.md`](docs/design-principles.md)）。規約の逐語本文は `skills/task-dev/references/git-ops.md`（`GB-1`〜`GB-23`）が持ち、**ステップG の着手時にのみ読み込む**。
+`task-dev` は**タスク名からブランチを作成し、コミットし、設定と実行環境に応じて push する**。これは「本スキル群は遠隔操作とブランチ操作を行わない」という従来の禁止を、**無効化ではなく条件付き許可へ置き換える**変更である（論証・実測・改訂履歴は [`docs/design-principles.md`](docs/design-principles.md)）。規約の逐語本文は `skills/task-dev/references/git-ops.md`（`GB-1`〜`GB-24`。事前検証 `V` / `G`、コミットの規約 `C-1`〜`C-13`、安全境界の表の正本も持つ）が持ち、**ステップG の着手時にのみ読み込む**。
 
 - **ブランチ作成は `task-dev` に置き、`task-init` / `task-design` には置かない。** `task-design` は工数見積もりを兼ねており、**見積もりだけ提出して実装に着手しないケースが常態的にある**。ブランチは「実装に着手した」という事実に結び付けるべきであり、その事実が確定するのは `task-dev` の実行時である。結果として要件定義・設計の成果物は起点ブランチ側に残り、実装のみが `feature/<task>` に載る。**この分裂は許容する**。
 - **制御はプロジェクト単位の設定ファイル2層（`.claude/task-skills.local.json` → `.claude/task-skills.json`）だけで行い、利用者向けの環境変数は設けない。** マージはキー単位。**設定に明示されたキーは、実行環境の判別よりも常に優先される**（判別結果が設定を上書きすることは一切ない）。スキルは設定ファイルを**書き換えない**。
@@ -218,16 +235,16 @@ Keys are `branch.create` / `branch.prefix` / `commit` / `push`, merged **key by 
 
 ## Key Skill Behaviors
 
-> **フロー強制（全スキル共通）**: 6スキルすべてが「手順」冒頭の **ステップ0** で `references/phase-tracking.md`（共通の判定手順）を読み込んだうえで、自スキルの全フェーズを Task として登録し、着手時に `in_progress`・完了時に `completed` へ遷移させることで、スキップ・前倒し・取りこぼしを構造的に防ぐ（Task ツールが利用できない場合はチェックリスト宣言へフォールバックする。「[設計原則: フローは Task ツールで明示的に追跡する](#設計原則-フローは-task-ツールで明示的に追跡する)」の具体化）。登録は省略不可（成果物の必須要素）。**task-dev** は単一タスクモードで15フェーズ（`--team` 非依存）、複数タスクモードで8フェーズを登録し、加えて実行時に design.md の実装タスク一覧（`T-nnn`。todo.md が存在する場合はその項目も）を Task として動的登録して1件ずつ着手・完了を明示し、さらにレビューパス1周ごとに `[review pass i/3]`（修正必須があれば `[fix pass i/3]` も）を動的追加する（パス内の個別 `R-nnn` は Task 化しない）。**task-init** は URL 有無の分岐判定後に確定する系列のフェーズのみを登録する特例とする。**task-verify** は既定モードで20フェーズ（`--manual` は7、`--run-only` は14）を登録したうえで、確認パス1周ごとに Task を動的追加する（各パス内の個別項目は Task 化しない）。
+> **フェーズ一覧（全スキル共通）**: 6スキルすべてが「手順」冒頭の **ステップ0** にフェーズ一覧を持ち、`references/phase-tracking.md` の方式で進捗を表示する（Task 方式。使えなければチェックリスト方式）。フェーズ一覧は完了条件であり、全フェーズを満たして初めて完了とする（「[設計原則: フェーズ一覧は完了条件として扱い、進捗を表示する](#設計原則-フェーズ一覧は完了条件として扱い進捗を表示する)」）。**task-dev** は単一タスクモードで15フェーズ（`--team` 非依存）、複数タスクモードで8フェーズを持ち、加えて実行時に design.md の実装タスク一覧（`T-nnn`。todo.md が存在する場合はその項目も）を1件ずつ進捗表示へ追加し、レビューパス1周ごとに `[review pass i/3]`（修正必須があれば `[fix pass i/3]` も）を追加する（パス内の個別 `R-nnn` は項目にしない）。**task-init** は URL 有無の分岐で決まった系列のフェーズだけを持つ。**task-verify** は既定モードで20フェーズ（`--manual` は7、`--run-only` は14）を持ち、確認パス1周ごとに項目を追加する（各パス内の個別項目は加えない）。
 
 各スキルの引数・分岐・終了条件・記録要件の詳細は **[`docs/skill-behaviors.md`](docs/skill-behaviors.md)** にある（正本は各 `skills/<skill>/SKILL.md`）。
 
 | スキル | 起動 | 要点 |
 |---|---|---|
 | `task-init` | `/task-init {task_name} [URL]` | タスクディレクトリと init.md / req.md（空テンプレート）を作成。URL 指定時は本文と全コメントを逐語転記し添付を `files/` へ保存する。取得手段ゼロなら**ディレクトリごと作らずエラー終了** |
-| `task-req` | `/task-req {task_name} [--team]` | init.md から req.md を起こす。末尾の「要確認事項」は**回答で設計・実装の分岐が変わる問いだけ**に絞る（包含が先・除外語彙 `X-1`〜`X-6`・判定不能は残す）。0件なら節ごと出力しない |
-| `task-req-update` | `/task-req-update {task_name} [--team]` | 「要確認事項」への回答を本文へ反映し確定版へ整理。未解決項目は残し、全解決で節を削除。冪等（回答 → 再実行のループ） |
-| `task-design` | `/task-design {task_name} [--team]` | §1〜§11 の設計 ＋ §12 実装タスク一覧（`T-nnn`）＋ §13 工数見積もりを1回で完結。**設計確定線**より上は見積もり中 read-only。行数 ÷ 実装時間 < 30 行/h の見積もりは差し戻し（上限2周） |
+| `task-req` | `/task-req {task_name} [--team]` | init.md から req.md を起こす。依頼文に無い推測には「（推測）」を付ける。末尾の「要確認事項」は**回答で設計・実装の分岐が変わる問いだけ**に絞る（包含が先・除外語彙 `X-1`〜`X-6`・判定不能は残す）。0件なら節ごと出力しない |
+| `task-req-update` | `/task-req-update {task_name} [--team]` | 「要確認事項」への回答を本文へ反映し確定版へ整理。未解決項目は残し、全解決で節を削除。回答から生じた新たな確認事項は同じ判定で追加する。冪等（回答 → 再実行のループ） |
+| `task-design` | `/task-design {task_name} [--team]` | §1〜§11 の設計 ＋ §12 実装タスク一覧（`T-nnn`）＋ §13 工数見積もりを1回で完結。**設計確定線**より上は見積もり中 read-only。行数 ÷ 実装時間 < 30 行/h の見積もりは差し戻し（上限2周）。関係しない設計章は「該当なし」と書ける。req.md の未解決の要確認事項は 13-1 に仮定として明記する |
 | `task-dev` | `/task-dev {task_name}[,...] [--team]` | **ステップG** で設定を解決し `feature/<task_name>` を作成・切替（既定）。`T-nnn` 順に実装し、続けて**レビュー → 修正 → 再レビューを最大3周**（レビューは常に別コンテキストへ委譲。2周目以降は修正差分だけを見る）。**開発環境を起動せず、アプリ・テストも実行しない**（静的な確認のみ。動的な確認は `task-verify` へ引き継ぐ）。例外として**ステップB** で Sass / JS をホスト上でビルドし、ビルドが通らなければコミットしない。**権限の切替線**の手前と奥で書き込み権限が変わる。**ステップC** でコミットし、`push` が真なら `git push -u origin <branch>`（force push は行わない）。カンマ区切りで複数タスクを逐次実装しタスクごとにコミット（この場合ブランチは作成しない） |
 | `task-verify` | `/task-verify {task_name} [--manual] [--run-only] [--team]` | 動かして確かめることだけを検証手順書にし、既定では**そのまま自動実行**（上限3周）。開発環境の起動前に**外部通信を棚卸しして遮断**し、覆えない経路が残れば起動しない。`--manual` は人間向け簡潔版の生成のみ、`--run-only` は実行のみ。**コミットは一切しない** |
 
@@ -276,7 +293,7 @@ Agent Teams が `有効` と記録されるためには、以下の **2 条件�
 
 ## 整合性チェック
 
-Agent Teams 共通ブロック・フォールバック文言・メタ情報フォーマット・テンプレート参照などの定型文は、複数ファイルに重複して存在する。この重複は許容したうえで、ファイル間のズレを機械的に検出するのが `scripts/check_consistency.py`（Python 3 標準ライブラリのみ・サードパーティ依存ゼロ）である。
+`--team` の定型文・フォールバック文言・メタ情報フォーマット・共有の参照ファイル・テンプレート参照などは、複数ファイルに重複して存在する。この重複は許容したうえで、ファイル間のズレを機械的に検出するのが `scripts/check_consistency.py`（Python 3 標準ライブラリのみ・サードパーティ依存ゼロ）である。
 
 > **「単一ファイル制約（include 機構なし）」という旧前提は撤回する（2026-09-16）。** 本リポジトリはすでに `templates/*-template.md` を実行時に相対パスで Read しており、include 機構は存在し稼働していた。分量の大きい定型文は `references/` 配下へ切り出し、**そのフェーズに入って初めて読み込む**構成（progressive disclosure）へ移行済みである。詳細は「[設計原則: 規約は必要なフェーズで読み込む](#設計原則-規約は必要なフェーズで読み込む)」を参照。
 
@@ -285,21 +302,22 @@ Agent Teams 共通ブロック・フォールバック文言・メタ情報フ�
 | 検査ID | 内容 |
 |--------|------|
 | `frontmatter` | 全6スキルの `model` 不在 / `disable-model-invocation: true` / `name`=ディレクトリ名 / `argument-hint`（既定は `<task_name> [--team]`。固有の引数を持つスキルのみ `ARGUMENT_HINT_OVERRIDES` で例外化する。現在の例外は **task-init**（URL 用）・**task-dev**（カンマ区切りの複数タスク用）・**task-verify**（`--manual` / `--run-only` 用）の3件） |
-| `common-block` | 5スキル（task-init 除く）の Agent Teams 共通ブロックが task-dev を正準として sha256 一致するか |
-| `fallback-msg` | フォールバック文言が CLAUDE.md と SKILL.md で一致するか（整形差を正規化して照合） |
+| `common-block` | 5スキル（task-init 除く）の SKILL.md 本体が、`--team` の定型文（`TEAM_LINE`。「`--team` がなければ Agent Teams の処理と表示を行わず `無効（指定なし）` と記録する。あれば `references/agent-teams.md` を読む」）を同一文言で1回ずつ持つか |
+| `fallback-msg` | フォールバック文言が CLAUDE.md と5スキルの `references/agent-teams.md` で一致するか（整形差を正規化して照合） |
 | `meta-format` | 4テンプレートの `## メタ情報` 3行（3値表記含む）が一致するか |
 | `env-json` | CLAUDE.md / README.md の `"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"` が一致するか |
-| `template-ref` | 3スキル4テンプレートの参照が相対パスで実在し、ハードコード絶対パスの再混入がないか |
+| `template-ref` | 4スキル5テンプレート（メタ情報を持たない task-init の `req-template.md` を含む）の参照が相対パスで実在し、ハードコード絶対パスの再混入がないか |
 | `no-workflow` | Dynamic Workflows のランタイム固有 API 名（`export const meta` / `resumeFromRunId` / `scriptPath` / `agent(` / `parallel(` / `pipeline(` / `phase(`）が、全6 SKILL.md・4テンプレート・`CLAUDE.md`・`README.md` へ再混入していないか（走査対象には `references/*.md` と `docs/*.md` も含む。`CLAUDE.md` は `## 更新履歴` 以降を歴史的記録として除外）。**単語 `Workflow` そのものは禁止しない**（禁止すると「Dynamic Workflows を使用しない」という方針記述自体が検出され、検査が成立しないため）。禁止語彙を字面として列挙せざるをえない行（本検査自体の説明行）は、行内へ許可マーカー `&lt;!-- allow-workflow-mention --&gt;` を置くと除外される | <!-- allow-workflow-mention -->
-| `reference-file` | 参照ファイル（`references/*.md`）が実在し、複数スキルへ同一内容で置かれるもの（`agent-teams.md` / `phase-tracking.md` / `code-comments.md`）が正準と sha256 一致し、かつ**各 SKILL.md 本文から相対パスで参照されている**か（参照を失うと、本体から切り出した規約が永久に読まれなくなるため）。ハードコード絶対パスの再混入も検出する |
-| `flow-checklist` | （走査対象に `references/*.md`・`docs/*.md` を含む）廃止済みの旧タスク管理ツール名・旧チーム生成 API 名・**旧検証実行スキルのスラッシュ起動名**（task-verify へ統合済み）・**旧レビュースキルと旧修正スキルのスラッシュ起動名**（task-dev へ統合済み）が SKILL.md・CLAUDE.md（更新履歴節を除く）・README.md・テンプレートへ再混入していないか、および全6スキルに Task 方式＋フォールバックの記述を伴う `### ステップ0` が存在するか |
+| `reference-file` | 参照ファイル（`references/*.md`）が実在し、複数スキルへ同一内容で置かれるもの（`agent-teams.md` / `phase-tracking.md` / `code-comments.md` / `open-questions.md`）が正準と sha256 一致し、かつ**各 SKILL.md 本文から相対パスで参照されている**か（参照を失うと、本体から切り出した規約が永久に読まれなくなるため）。一覧（`SHARED_REFERENCES` / `LOCAL_REFERENCES`）に登録されていない参照ファイルと、ハードコード絶対パスの再混入も検出する |
+| `flow-checklist` | （走査対象に `references/*.md`・`docs/*.md` を含む）廃止済みの旧タスク管理ツール名・旧チーム生成 API 名・**旧検証実行スキルのスラッシュ起動名**（task-verify へ統合済み）・**旧レビュースキルと旧修正スキルのスラッシュ起動名**（task-dev へ統合済み）が SKILL.md・CLAUDE.md（更新履歴節を除く）・README.md・テンプレートへ再混入していないか、および全6スキルに `### ステップ0` があり、その節が「フェーズ一覧は完了条件である」こと・Task 方式とチェックリスト方式（フォールバック）・`references/phase-tracking.md` への参照を持つか |
 
 実行方法:
 
 ```bash
 python3 scripts/check_consistency.py        # 不一致のみ表示
 python3 scripts/check_consistency.py -v     # 全検査の結果を表示
-bash scripts/test/run_consistency_tests.sh  # 検査自体の回帰テスト（fixture 異常系・26ケース）
+bash scripts/test/run_consistency_tests.sh  # 検査自体の回帰テスト（fixture 異常系・28ケース）
+bash scripts/test/run_config_names_tests.sh # list_config_names.py が値を出さないことの確認
 ```
 
 終了コード: `0`=整合 / `1`=不整合検出 / `2`=実行エラー（対象ファイル欠落・パース不能等）。
@@ -321,7 +339,7 @@ python3 scripts/measure_weight.py        # スキル別の内訳
 python3 scripts/measure_weight.py -v     # 識別子・重複の統計も表示
 ```
 
-スキルへ記述を追加する際は、**それが「常時」列に乗るのか「条件付き」列に乗るのか**を意識すること。特定のオプションやフェーズでしか使わない規約は `references/` へ置く。
+スキルへ記述を追加する際は、**それが「常時」列に乗るのか「条件付き」列に乗るのか**を意識すること。特定のオプションやフェーズでしか使わない規約は `references/` へ置く。SKILL.md 本体は500行以内を目安とする。
 
 ## Installation Method
 
@@ -340,7 +358,7 @@ python3 scripts/measure_weight.py -v     # 識別子・重複の統計も表示
 
 ### プラグイン配布構成: 今後の改修で守る点
 
-`.claude-plugin/plugin.json` と `.claude-plugin/marketplace.json` は `scripts/check_consistency.py` の検査対象外である（9検査はいずれもハードコードされたファイル一覧のみを読み、ディレクトリ走査もグロブも行わない）。**機械的な担保が無いため、以下は規範として守ること。**
+`.claude-plugin/plugin.json` と `.claude-plugin/marketplace.json` は `scripts/check_consistency.py` の検査対象外である（9検査は `skills/` と文書の一覧だけを読む）。**機械的な担保が無いため、以下は規範として守ること。**
 
 - **`plugin.json` に `skills` フィールドを書かない。** `<プラグインルート>/skills` の自動検出は「`skills` が宣言されていないこと」を条件に行われる。宣言すると自動検出が無効化され、明示したパスだけが対象になる。`commands` / `agents` / `hooks` も同様。
 - **両 JSON のスキーマは strict であり、未定義キーの追加は検証エラーになる。** `plugin.json` で使えるメタ情報は `name`（必須）/ `version` / `description` / `author` / `homepage` / `repository` / `license` / `keywords` に限られる。`author` と `owner` は文字列ではなく `{name, email?, url?}` のオブジェクトである。
@@ -364,7 +382,7 @@ The skills support Japanese language for requirements definition and design docu
 - **Static vs. Dynamic Split**: `task-dev` confirms only what can be judged by reading files and never starts the development environment (the sole exception is building front-end assets on the host, after reading the build scripts and configs to confirm they only compile); `task-verify` confirms only what must be run, and consumes everything `task-dev` handed over — nothing is checked twice
 - **Egress Before Startup**: the development environment is started only after every outbound-communication path has been inventoried and covered by a verified guard layer; mail is stopped in layers, and guards come off only after the environment is stopped
 - **Task-named Branches**: implementation lands on `feature/<task_name>`, created at the moment implementation actually starts (`task-dev`), never earlier; commits and pushes are controlled by a project-level settings file, and the detection that decides the `push` default degrades toward *warning the user*, never toward a silent push or a silent loss
-- **Progress Tracking**: Concrete todo lists for work management
+- **Progress Tracking**: each skill's phase list is its completion criterion, and progress is shown to the user (Task tools, or a checklist as fallback)
 - **Consistency**: Respects existing code patterns and conventions
 
 ## Claude Codeへの重要な指示
