@@ -15,6 +15,7 @@ This repository contains a collection of custom skills for Claude Code that impl
 | `skills/<skill>/references/*.md` | 細則・逐語ブロック・エラー表の**正本**。**該当する場面に来た時点でのみ読み込む**（「[設計原則: 規約は必要なフェーズで読み込む](#設計原則-規約は必要なフェーズで読み込む)」） |
 | `skills/<skill>/templates/*.md` | 生成物のテンプレート。生成の直前に読み込む |
 | `docs/design-principles.md` | 設計原則の**論証・実測結果・改訂履歴**。規範そのものではない |
+| `docs/slim-handover.md` | スリム化改修の引継書（旧版との挙動比較と安全面の確認の手順。確認が済んだら結果を追記するか削除する） |
 | `docs/slim-moved-notes.md` | スリム化改修で SKILL.md から外した保守者向けの注記の原文（保管用。規範ではない） |
 | `docs/skill-behaviors.md` | スキル別の挙動仕様（引数・分岐・終了条件・記録要件）の詳細 |
 | `docs/agent-teams.md` | Agent Teams の使い方・コスト・実行コンテキスト |

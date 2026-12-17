@@ -84,6 +84,7 @@ DOC_FILES = [
     "docs/agent-teams.md",
     "docs/design-principles.md",
     "docs/slim-moved-notes.md",
+    "docs/slim-handover.md",
 ]
 
 # テンプレートを持つスキルと、そのテンプレートファイル名（meta-format / template-ref 検査対象）。
