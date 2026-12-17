@@ -46,18 +46,35 @@ ALL_SKILLS = ["task-init"] + TEAM_SKILLS
 # LOCAL_REFERENCES: 1スキルにのみ存在する参照ファイル → 実在と参照のみ検査。
 SHARED_REFERENCES = {
     "agent-teams.md": TEAM_SKILLS,          # --team 指定時にのみ読む
-    "phase-tracking.md": ["task-init"] + TEAM_SKILLS,  # ステップ0 で必ず読む
-    # task-dev はステップ4 と委譲の直前、task-verify は 11-7（修正フェーズ）の着手時に読む
+    "phase-tracking.md": ["task-init"] + TEAM_SKILLS,  # ステップ0 で読む
+    # task-dev はステップ4 の着手時（委譲先へはパスで渡す）、task-verify は修正フェーズの着手時に読む
     "code-comments.md": ["task-dev", "task-verify"],
+    # 要確認事項の規則（分岐テストと除外類型）。項目を出す・足すときに読む
+    "open-questions.md": ["task-req", "task-req-update"],
 }
+# 読むタイミングは各 SKILL.md の「reference 対応表」が正本。
 LOCAL_REFERENCES = {
-    # review-contract.md: レビュー・修正フェーズ着手直前に読む
-    # git-ops.md: ステップG（git 前提の確定）の着手時に読む
-    # asset-build.md: ステップB（アセットのビルド）の着手時に読む
-    "task-dev": ["review-contract.md", "git-ops.md", "asset-build.md"],
-    # egress-guard.md: 自動実行フェーズの外部通信の棚卸し（ステップ10）着手直前に読む
-    "task-verify": ["egress-guard.md"],
+    "task-design": ["team-roles.md"],
+    "task-dev": [
+        "review-contract.md", "git-ops.md", "asset-build.md",
+        "review-loop.md", "dev-result-rules.md", "errors.md",
+        "multi-task.md", "resume.md", "legacy-input.md",
+    ],
+    "task-verify": [
+        "egress-guard.md", "team-roles.md", "delegation.md",
+        "generate-detailed.md", "generate-manual.md",
+        "run-preflight.md", "run-errors.md", "run-plan.md", "run-dialog.md",
+        "run-environment.md", "run-loop.md",
+    ],
 }
+
+# common-block: Agent Teams 対応の5スキルが SKILL.md 本体に同一文言で持つ `--team` の定型文。
+# 以前は約20行の共通ブロックを sha256 で照合していたが、本体には2文だけを残す構成に改めた。
+TEAM_LINE = (
+    "引数に `--team` がなければ、Agent Teams に関する処理と表示は行わず、"
+    "メタ情報の Agent Teams に `無効（指定なし）` と記録します。"
+    "`--team` があるときは、`references/agent-teams.md` を読んでから進めます。"
+)
 
 # docs/ 配下の解説文書。CLAUDE.md から切り出した論証・運用詳細・スキル別仕様を持つ。
 # 規範の正本は CLAUDE.md / SKILL.md 側だが、廃止済み名称・Dynamic Workflows の API 名が
@@ -66,6 +83,7 @@ DOC_FILES = [
     "docs/skill-behaviors.md",
     "docs/agent-teams.md",
     "docs/design-principles.md",
+    "docs/slim-moved-notes.md",
 ]
 
 # テンプレートを持つスキルと、そのテンプレートファイル名（meta-format / template-ref 検査対象）。
@@ -74,6 +92,11 @@ TEMPLATE_FILES = {
     "task-dev": ["dev-result-template.md"],
     "task-design": ["design-template.md"],
     "task-verify": ["verify-template.md", "verify-result-template.md"],
+}
+
+# メタ情報を持たないテンプレート（template-ref 検査のみ対象。meta-format 検査の対象外）。
+PLAIN_TEMPLATE_FILES = {
+    "task-init": ["req-template.md"],
 }
 
 # frontmatter の argument-hint 期待値。既定は --team 用の1形式とし、
@@ -112,10 +135,10 @@ HISTORY_HEADING = "## 更新履歴"
 
 # flow-checklist: 全6スキルのステップ0 節に含まれるべき語。
 # 「Task」= 主経路（Task ツール方式）、「チェックリスト」= フォールバック、
-# 「省略不可」= 登録／宣言が必須要素であることの明記。3語すべてを要求することで
-# 主経路とフォールバックの双方が記述されていることを機械的に保証する。
+# 「完了条件」= フェーズ一覧を完了条件として扱うことの明記、
+# 「references/phase-tracking.md」= 進捗表示の方式を定めた参照ファイルへのポインタ。
 STEP0_HEADING_RE = re.compile(r"^### ステップ0")
-STEP0_REQUIRED_TERMS = ["Task", "チェックリスト", "省略不可"]
+STEP0_REQUIRED_TERMS = ["Task", "チェックリスト", "完了条件", "references/phase-tracking.md"]
 
 # no-workflow: Dynamic Workflows のランタイム固有 API 名。
 # 単語 `Workflow` そのものは禁止しない（禁止すると CLAUDE.md / README.md に置く
@@ -300,27 +323,6 @@ def strip_quotes(value):
     return value
 
 
-def extract_common_block(text):
-    """SKILL.md から Agent Teams 共通ブロックを抽出する。
-
-    範囲: 「### 重要: `--team`」で始まる行 〜 「#### 役割分担」の直前行。
-    行番号非依存（マーカー検出）。見つからなければ (None, None, None)。
-    戻り値: (block_text, start_lineno_1based, end_lineno_exclusive_1based)
-    """
-    lines = text.splitlines(keepends=True)
-    start = end = None
-    for i, line in enumerate(lines):
-        if start is None and re.match(r"^### 重要: `--team`", line):
-            start = i
-        if start is not None and line.startswith("#### 役割分担"):
-            end = i
-            break
-    if start is None or end is None:
-        return None, None, None
-    block = "".join(lines[start:end])
-    return block, start + 1, end + 1
-
-
 def normalize_msg(s):
     """フォールバック文言の整形差を吸収する正規化。
 
@@ -410,54 +412,23 @@ def check_frontmatter(repo):
 
 
 def check_common_block(repo):
-    """[common-block] Agent Teams 共通ブロックが task-dev 基準とバイト一致するか。"""
+    """[common-block] Agent Teams 対応の5スキルが、`--team` の定型文を同一文言で1回ずつ持つか。"""
     check_id = "common-block"
-    canonical_path = repo.skill_md(CANONICAL_SKILL)
-    canonical_text = repo.text(canonical_path)
-    canonical_block, c_start, c_end = extract_common_block(canonical_text)
-    if canonical_block is None:
-        return CheckResult(
-            check_id, False,
-            f"正準スキル {CANONICAL_SKILL} で共通ブロックを抽出できません",
-            f"    マーカー（### 重要: `--team` / #### 役割分担）が見つかりません: "
-            f"{rel(repo.root, canonical_path)}",
-        )
-    canonical_hash = hashlib.sha256(canonical_block.encode("utf-8")).hexdigest()
-    canonical_label = f"{rel(repo.root, canonical_path)} (lines {c_start}-{c_end - 1})"
-
     problems = []
     for skill in TEAM_SKILLS:
-        if skill == CANONICAL_SKILL:
-            continue
         path = repo.skill_md(skill)
-        text = repo.text(path)
-        block, start, end = extract_common_block(text)
-        loc = rel(repo.root, path)
-        if block is None:
+        count = repo.text(path).count(TEAM_LINE)
+        if count != 1:
             problems.append(
-                f"{loc}: 共通ブロックを抽出できません（マーカー欠落）"
+                f"{rel(repo.root, path)}: `--team` の定型文が {count} 回出現します（期待: 1 回）"
             )
-            continue
-        if hashlib.sha256(block.encode("utf-8")).hexdigest() != canonical_hash:
-            diff = make_diff(
-                canonical_block, block,
-                canonical_label,
-                f"{loc} (lines {start}-{end - 1})",
-            )
-            problems.append(
-                f"{loc} (lines {start}-{end - 1}) が基準と一致しません\n{diff}"
-            )
-
     if problems:
         return CheckResult(
             check_id, False,
-            f"Agent Teams 共通ブロックが基準（{CANONICAL_SKILL}）と一致しません",
-            f"    基準: {canonical_label}\n" + "\n".join("    " + p for p in problems),
+            "`--team` の定型文が5スキルで一致しません",
+            f"    期待する文言: {TEAM_LINE}\n" + "\n".join("    " + p for p in problems),
         )
-    return CheckResult(
-        check_id, True,
-        f"5スキルの Agent Teams 共通ブロックが {CANONICAL_SKILL} 基準と一致（sha256: {canonical_hash[:12]}…）",
-    )
+    return CheckResult(check_id, True, "5スキルの `--team` の定型文が同一文言で1回ずつ存在")
 
 
 def _extract_blockquote_messages(text):
@@ -610,7 +581,7 @@ def check_template_ref(repo):
     # ハードコード絶対パス: ~/.claude/skills/.../templates/ を含む参照
     hardcode_re = re.compile(r"~/\.claude/skills/[^\s`]*templates/")
 
-    for skill in TEMPLATE_FILES:
+    for skill in list(TEMPLATE_FILES) + list(PLAIN_TEMPLATE_FILES):
         path = repo.skill_md(skill)
         text = repo.text(path)
         loc = rel(repo.root, path)
@@ -642,7 +613,7 @@ def check_template_ref(repo):
         )
     return CheckResult(
         check_id, True,
-        "3スキル4テンプレートの参照が相対パスで実在し、ハードコード絶対パスの再混入なし",
+        "4スキル5テンプレートの参照が相対パスで実在し、ハードコード絶対パスの再混入なし",
     )
 
 
@@ -714,7 +685,7 @@ def check_flow_checklist(repo):
         missing = [t for t in STEP0_REQUIRED_TERMS if t not in section]
         if missing:
             problems.append(
-                f"{loc}: ステップ0 節に進捗管理方式（Task 方式／フォールバック）の記述がありません"
+                f"{loc}: ステップ0 節に進捗表示の方式（Task 方式／フォールバック）と完了条件の記述がありません"
                 f"（不足: {' / '.join(missing)}）"
             )
 
@@ -726,7 +697,7 @@ def check_flow_checklist(repo):
         )
     return CheckResult(
         check_id, True,
-        "廃止済みツール名・起動名の再混入なし・全6スキルのステップ0 が Task 方式（フォールバック付き）",
+        "廃止済みツール名・起動名の再混入なし・全6スキルのステップ0 がフェーズ一覧を完了条件として持ち、Task 方式（フォールバック付き）で進捗を表示",
     )
 
 
@@ -832,6 +803,18 @@ def check_reference_file(repo):
             path = repo.reference_md(skill, name)
             if not path.is_file():
                 problems.append(f"{rel(repo.root, path)} が存在しません")
+
+    # --- 未登録の参照ファイル（一覧に無いファイルは、参照の検査をすり抜ける） ---
+    registered = {str(p) for p in repo.reference_paths()}
+    for skill in ALL_SKILLS:
+        ref_dir = repo.root / "skills" / skill / "references"
+        if not ref_dir.is_dir():
+            continue
+        for path in sorted(ref_dir.glob("*.md")):
+            if str(path) not in registered:
+                problems.append(
+                    f"{rel(repo.root, path)} が SHARED_REFERENCES / LOCAL_REFERENCES に登録されていません"
+                )
 
     # --- SKILL.md 本文からの参照 ---
     expected = {}

@@ -3,7 +3,7 @@
 #
 # 方針:
 #   1. 正常リポジトリ（このリポジトリ自身）を --root で検査 → exit 0 を確認。
-#   2. 8検査それぞれについて、リポジトリのコピーを作り該当箇所を1点だけ壊した fixture を
+#   2. 9検査それぞれについて、リポジトリのコピーを作り該当箇所を1点だけ壊した fixture を
 #      生成 → exit 1 かつ期待する検査ID（[check-id]）が出力に含まれることを確認。
 #      検査によっては観点ごとに複数の fixture を持つ（例: frontmatter は model 再混入と
 #      argument-hint 例外の差し戻し3件（task-dev / task-init / task-verify）の計4件、
@@ -104,19 +104,17 @@ PY
 run_case "frontmatter 異常（model 再混入）→ exit 1" "${F}" 1 "[frontmatter]"
 
 # ---------------------------------------------------------------------------
-# (2) common-block: task-req-update の共通ブロック内文言を1文字変える
+# (2) common-block: task-req-update の `--team` の定型文を1文字変える
 # ---------------------------------------------------------------------------
 F="$(make_fixture common-block)"
 /usr/bin/python3 - "${F}/skills/task-req-update/SKILL.md" <<'PY'
 import sys
 p = sys.argv[1]
 t = open(p, encoding="utf-8").read()
-# 共通ブロック内に必ず存在する文言を改変（句点を変える）。
-# 2026-09-16 の参照ファイル化以降、フォールバック文言は references/agent-teams.md 側へ
-# 移動したため、SKILL.md 本体に残る共通ブロックの文言をアンカーにする。
-OLD = "**この参照ファイルを読み込むのは `--team` 指定時だけです。**"
-assert OLD in t, "fixture 生成失敗: 共通ブロックが見つかりません"
-t = t.replace(OLD, "**この参照ファイルを読み込むのは `--team` 指定時だけです!**", 1)
+# 5スキルが同一文言で持つ `--team` の定型文（check_consistency.py の TEAM_LINE）を改変する。
+OLD = "`--team` があるときは、`references/agent-teams.md` を読んでから進めます。"
+assert OLD in t, "fixture 生成失敗: `--team` の定型文が見つかりません"
+t = t.replace(OLD, "`--team` があるときは、`references/agent-teams.md` を読んでから進めます!", 1)
 open(p, "w", encoding="utf-8").write(t)
 PY
 run_case "common-block 異常（task-req-update 改変）→ exit 1" "${F}" 1 "[common-block]"
@@ -179,9 +177,6 @@ run_case "env-json 異常（README.md から削除）→ exit 1" "${F}" 1 "[env-
 # (6) template-ref: ハードコード絶対パスを SKILL.md 本文へ再混入
 # ---------------------------------------------------------------------------
 F="$(make_fixture template-ref)"
-# 置換対象は共通ブロック（`### 重要: --team` 〜 `#### 役割分担` の直前）より
-# **後方**の参照であること。前方を書き換えると common-block も同時に落ち、
-# このケースが単一検査を狙っていることが分からなくなる。
 /usr/bin/python3 - "${F}/skills/task-dev/SKILL.md" <<'PY'
 import sys
 p = sys.argv[1]
@@ -204,9 +199,8 @@ F="$(make_fixture flow-checklist-tool)"
 import sys
 p = sys.argv[1]
 t = open(p, encoding="utf-8").read()
-# 2026-09-16 の参照ファイル化以降、禁止事項ブロックは references/phase-tracking.md へ
-# 移動したため、ステップ0 節に残るフェーズ一覧の導入行をアンカーにする。
-ANCHOR = "登録するフェーズ（この順序・各項目は imperative 形）:"
+# ステップ0 節にあるフェーズ一覧の導入文をアンカーにする。
+ANCHOR = "次のフェーズ一覧は完了条件です。"
 assert ANCHOR in t, "fixture 生成失敗: ステップ0 のフェーズ一覧が見つかりません"
 t = t.replace(
     ANCHOR,
@@ -262,8 +256,7 @@ run_case "frontmatter 異常（task-dev の argument-hint 差し戻し）→ exi
 # ---------------------------------------------------------------------------
 # (10) flow-checklist: ステップ0 節から Task 方式の記述だけを消す
 #      STEP0_REQUIRED_TERMS への「Task」追加が効いていること自体を検証する。
-#      置換は step0 節のスライス内だけに限定する（全文置換にすると共通ブロックまで壊れ、
-#      common-block も同時に FAIL してテストの意図が曖昧になるため）。
+#      置換は step0 節のスライス内だけに限定する（他の検査を同時に落とさないため）。
 # ---------------------------------------------------------------------------
 F="$(make_fixture flow-checklist-step0-task)"
 /usr/bin/python3 - "${F}/skills/task-design/SKILL.md" <<'PY'
@@ -421,9 +414,8 @@ F="$(make_fixture flow-checklist-obsolete-review-name)"
 import sys
 p = sys.argv[1]
 t = open(p, encoding="utf-8").read()
-ANCHOR = "## 完了後"
-assert ANCHOR in t, "fixture 生成失敗: 完了後セクションが見つかりません"
-# 共通ブロック（`### 重要: --team` 〜 `#### 役割分担` の直前）より後方へ挿入すること。
+ANCHOR = "## 完了報告"
+assert ANCHOR in t, "fixture 生成失敗: 完了報告セクションが見つかりません"
 t = t.replace(
     ANCHOR,
     ANCHOR + "\n\n（旧導線: `/task-review <task_name>` でレビューできます）",
@@ -442,8 +434,8 @@ F="$(make_fixture flow-checklist-obsolete-fix-name)"
 import sys
 p = sys.argv[1]
 t = open(p, encoding="utf-8").read()
-ANCHOR = "## 完了後"
-assert ANCHOR in t, "fixture 生成失敗: 完了後セクションが見つかりません"
+ANCHOR = "## 完了報告"
+assert ANCHOR in t, "fixture 生成失敗: 完了報告セクションが見つかりません"
 t = t.replace(
     ANCHOR,
     ANCHOR + "\n\n（旧導線: `/task-fix <task_name>` で修正できます）",
@@ -549,6 +541,30 @@ t = open(p, encoding="utf-8").read()
 open(p, "w", encoding="utf-8").write(t + "\n（旧導線: `/task-review <task_name>`）\n")
 DOC
 run_case "flow-checklist 異常（docs へ廃止起動名の再混入）→ exit 1" "${F}" 1 "[flow-checklist]"
+
+# ---------------------------------------------------------------------------
+# (27) reference-file: 一覧に登録していない参照ファイルを置く
+#      登録の無いファイルは「SKILL.md 本文からの参照」の検査をすり抜けるため、存在自体を検出する。
+# ---------------------------------------------------------------------------
+F="$(make_fixture reference-file-unregistered)"
+printf '# 未登録の参照ファイル\n' > "${F}/skills/task-req/references/unregistered.md"
+run_case "reference-file 異常（未登録の参照ファイル）→ exit 1" "${F}" 1 "[reference-file]"
+
+# ---------------------------------------------------------------------------
+# (28) flow-checklist: ステップ0 節から「完了条件」の記述を消す
+#      フェーズ一覧を完了条件として扱う記述が、強制表現の代わりに残っていることを検証する。
+# ---------------------------------------------------------------------------
+F="$(make_fixture flow-checklist-step0-done)"
+/usr/bin/python3 - "${F}/skills/task-req/SKILL.md" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p, encoding="utf-8").read()
+OLD = "次のフェーズ一覧は完了条件です。全フェーズの完了条件を満たして初めて完了とし、未実施のフェーズがあれば完了報告しません。"
+assert OLD in t, "fixture 生成失敗: ステップ0 の完了条件の記述が見つかりません"
+t = t.replace(OLD, "次のフェーズを進めます。", 1)
+open(p, "w", encoding="utf-8").write(t)
+PY
+run_case "flow-checklist 異常（ステップ0 の完了条件の記述欠落）→ exit 1" "${F}" 1 "[flow-checklist]"
 
 # ---------------------------------------------------------------------------
 # 集計
